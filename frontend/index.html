@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MediScan AI — Explainable Chest X-ray Triage</title>
+  <meta name="description" content="Chest X-ray triage with a DenseNet-121 model, Grad-CAM explanations and an out-of-distribution guard." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect x=%273%27 y=%273%27 width=%2726%27 height=%2726%27 rx=%277%27 fill=%27%230b0f14%27 stroke=%27%235cc8ff%27 stroke-width=%272%27/%3E%3Cpath d=%27M9 17h4l2-6 3 11 2-5h3%27 fill=%27none%27 stroke=%27%235cc8ff%27 stroke-width=%272%27/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="3" width="26" height="26" rx="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 17h4l2-6 3 11 2-5h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>MediScan<b>AI</b></span>
+    </div>
+    <div class="topbar-meta">
+      <span class="chip" id="model-chip">loading model…</span>
+      <span class="status" id="status"><i></i><span>connecting</span></span>
+      <a class="link" href="/docs" target="_blank" rel="noopener">API docs</a>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- Viewer -->
+    <section class="panel viewer-panel">
+      <div class="panel-head">
+        <h2>Study</h2>
+        <div class="viewer-tools" id="viewer-tools" hidden>
+          <label class="toggle"><input type="checkbox" id="overlay-toggle" checked /> Heat map</label>
+          <input type="range" id="opacity" min="0" max="100" value="100" aria-label="Heat map opacity" />
+          <button class="ghost" id="new-study">New study</button>
+        </div>
+      </div>
+
+      <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Upload a chest X-ray">
+        <input type="file" id="file-input" accept=".png,.jpg,.jpeg,.dcm,image/png,image/jpeg,application/dicom" hidden />
+        <div class="dz-inner">
+          <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 31V13m0 0-7 7m7-7 7 7M10 33v4a3 3 0 0 0 3 3h22a3 3 0 0 0 3-3v-4" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <p class="dz-title">Drop a chest X-ray here</p>
+          <p class="dz-sub">PNG, JPEG or DICOM · up to 15 MB · frontal (PA/AP) view</p>
+          <div class="samples" id="samples"></div>
+        </div>
+      </div>
+
+      <figure class="viewer" id="viewer" hidden>
+        <img id="base-img" alt="Pre-processed radiograph" />
+        <img id="overlay-img" alt="" />
+        <figcaption id="viewer-caption"></figcaption>
+        <div class="scanning" id="scanning" hidden><div class="scanline"></div><span>Analysing…</span></div>
+      </figure>
+
+      <div class="error" id="error" role="alert" hidden></div>
+    </section>
+
+    <!-- Results -->
+    <section class="panel results-panel">
+      <div class="panel-head"><h2>Findings</h2><span class="hint" id="legend" hidden><i class="tick"></i> model operating point</span></div>
+
+      <div class="empty" id="results-empty">
+        <p>Upload a study to see the triage priority, all 18 pathology scores and where the model looked.</p>
+        <ol class="pipeline">
+          <li><b>Decode</b><span>PNG / JPEG / DICOM, normalise, centre-crop to 224²</span></li>
+          <li><b>Guard</b><span>autoencoder rejects images that are not chest X-rays</span></li>
+          <li><b>Classify</b><span>DenseNet-121 → 18 calibrated pathology scores</span></li>
+          <li><b>Triage</b><span>explicit rules → HIGH / MEDIUM / LOW worklist priority</span></li>
+          <li><b>Explain</b><span>Grad-CAM heat map for each top finding</span></li>
+        </ol>
+      </div>
+
+      <div id="results" hidden>
+        <div class="priority" id="priority">
+          <div><span class="priority-label">Priority</span><strong id="priority-value"></strong></div>
+          <p id="priority-reason"></p>
+        </div>
+        <ul class="findings" id="findings"></ul>
+        <div class="timings">
+          <div class="timings-head"><span>Pipeline latency</span><span id="timings-total"></span></div>
+          <div class="timing-bar" id="timing-bar"></div>
+          <div class="timing-legend" id="timing-legend"></div>
+        </div>
+        <p class="meta" id="result-meta"></p>
+      </div>
+    </section>
+
+    <!-- Worklist -->
+    <section class="panel worklist-panel">
+      <div class="panel-head">
+        <h2>Worklist</h2>
+        <div class="filters" id="filters">
+          <button class="pill active" data-p="">All</button>
+          <button class="pill" data-p="HIGH">High</button>
+          <button class="pill" data-p="MEDIUM">Medium</button>
+          <button class="pill" data-p="LOW">Low</button>
+        </div>
+      </div>
+      <div class="stats" id="stats"></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Time</th><th>File</th><th>Priority</th><th>Top finding</th><th class="num">Score</th><th class="num">Latency</th><th></th></tr></thead>
+          <tbody id="worklist"><tr><td colspan="7" class="muted">No studies yet.</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    Research prototype — not a medical device and not for clinical diagnosis. Model weights: torchxrayvision DenseNet-121 (Cohen et al.). Images are analysed in memory and are not stored.
+  </footer>
+
+  <script src="/static/app.js" type="module"></script>
+</body>
+</html>
