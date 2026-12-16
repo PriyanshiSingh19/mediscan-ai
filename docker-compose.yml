@@ -1,0 +1,15 @@
+services:
+  mediscan:
+    build: .
+    image: mediscan-ai:2.0.0
+    ports:
+      - "8000:8000"
+    environment:
+      MEDISCAN_DB_PATH: /srv/data/mediscan.db
+      MEDISCAN_MAX_CONCURRENCY: "2"
+    volumes:
+      - mediscan-data:/srv/data
+    restart: unless-stopped
+
+volumes:
+  mediscan-data:

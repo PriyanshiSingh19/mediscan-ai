@@ -1,0 +1,10 @@
+# Serving: no PyTorch. Models are ONNX files produced by scripts/export_onnx.py.
+fastapi>=0.115
+uvicorn[standard]>=0.30
+python-multipart>=0.0.9
+onnxruntime>=1.18
+numpy>=1.26
+opencv-python-headless>=4.9
+pillow>=10.3
+pydicom>=3.0
+prometheus-client>=0.20
